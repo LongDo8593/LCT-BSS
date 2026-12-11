@@ -5,19 +5,39 @@
 	Cach dung (trong executor, dang o trong Bee Swarm):
 		loadstring(game:HttpGet("https://raw.githubusercontent.com/LongDo8593/LCT-BSS/refs/heads/main/BeeconHub_Run.lua"))()
 
-	Can up cung repo 3 file nay o thu muc goc:
-	- BeeconHub_Run.lua               (file nay, loader)
-	- ToggleUI_decoded.lua            (nut toggle da giai ma)
-	- BeeconHub_final_stage3_patched.lua (payload cuoi, da va check het han token)
+	Can up cung repo o thu muc goc:
+	- BeeconHub_Run.lua                    (file nay, loader)
+	- BeeconHub_final_stage3_patched.lua   (payload cuoi, da va check het han token)
+	- ToggleUI_decoded.lua                 (khuyen nghich co mat; neu thieu loader se tu dung ToggleUI goc tu repo BaconBossScript)
 
 	Khong chua license key. Khong can nhap key.
 ]]
 local REPO = "https://raw.githubusercontent.com/LongDo8593/LCT-BSS/refs/heads/main/"
 
+local function tryRun(url, ...)
+	local okHttp, src = pcall(function() return game:HttpGet(url) end)
+	if not okHttp or type(src) ~= "string" or #src < 10 then
+		warn("[BeeconHub] HttpGet failed: " .. url)
+		return false
+	end
+	local fn = loadstring(src)
+	if not fn then
+		warn("[BeeconHub] loadstring failed: " .. url)
+		return false
+	end
+	local okRun, err = pcall(fn, ...)
+	if not okRun then
+		warn("[BeeconHub] run failed (" .. url .. "): " .. tostring(err))
+	end
+	return okRun
+end
+
 repeat task.wait(0) until game:IsLoaded()
 
--- 1) ToggleUI (nut logo)
-loadstring(game:HttpGet(REPO .. "ToggleUI_decoded.lua"))()
+-- 1) ToggleUI (nut logo) — uu tien ban decoded trong repo, fallback ban goc
+if not tryRun(REPO .. "ToggleUI_decoded.lua") then
+	tryRun("https://raw.githubusercontent.com/BaconBossScript/BeeconHub/main/ToggleUI")
+end
 task.wait(0.2)
 
 -- 2) Handshake tu phien verify thanh cong (co che giai ma payload, khong phai license key)
@@ -34,10 +54,4 @@ if type(_G) == "table" then
 end
 
 -- 3) Payload cuoi (stage-3 FORGE)
-local _src = game:HttpGet(REPO .. "BeeconHub_final_stage3_patched.lua")
-local _fn = loadstring(_src)
-if _fn then
-	_fn(HS)
-else
-	warn("[BeeconHub] loadstring stage3 failed, len=" .. #_src)
-end
+tryRun(REPO .. "BeeconHub_final_stage3_patched.lua", HS)
