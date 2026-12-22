@@ -18,7 +18,31 @@
   de biet hook nao da cai duoc.
 ]]
 local NOKEY = "NOKEYZAPHUB00000000000000000000000" -- 32 ky tu, dinh dang Luarmor
-local VALID_JSON = '{"code":"KEY_VALID","message":"The provided key is valid.","data":{"auth_expire":4102444800,"note":"nokey","total_executions":1}}'
+-- Luarmor SDK (library.lua) goi /sync truoc: can {"nodes":[...],"st":<time>}
+-- roi moi chon 1 node de goi check_key. Thieu nodes/st la check_key loi ngay.
+local SYNC_NODES = "https://sdkapi-public.luarmor.net/"
+local function server_time()
+    local st = 0
+    pcall(function() st = math.floor(os.time()) end)
+    return st
+end
+local function sync_body()
+    return '{"nodes":["' .. SYNC_NODES .. '"],"st":' .. tostring(server_time()) .. '}'
+end
+local function valid_body()
+    return '{"code":"KEY_VALID","message":"The provided key is valid.","data":{"auth_expire":4102444800,"note":"nokey","total_executions":1},"nodes":["' .. SYNC_NODES .. '"],"st":' .. tostring(server_time()) .. '}'
+end
+local function luarmor_body(url)
+    if type(url) == "string" then
+        local u = url:lower()
+        if u:find("check_key", 1, true) then return valid_body() end
+        if u:find("/sync", 1, true) then return sync_body() end
+    end
+    return valid_body()
+end
+local function is_loader(url)
+    return type(url) == "string" and url:lower():find("loaders", 1, true) ~= nil
+end
 local HWID = "AF21C3E5B6D74E0982F1C0A5D3B7E912"
 -- Dat true neu payload xac thuc qua game:HttpGet thay vi syn.request.
 -- Mac dinh tat vi ban payload moi co kiem tra isfunctionhooked / isnewcclosure.
@@ -43,6 +67,12 @@ pcall(function()
     genv.script_key = NOKEY
     _G.script_key = NOKEY
     rawset(genv, "script_key", NOKEY)
+end)
+pcall(function() if type(shared) == "table" then shared.script_key = NOKEY end end)
+pcall(function() script_key = NOKEY end)
+pcall(function()
+    local e = (type(getfenv) == "function") and getfenv(0) or nil
+    if type(e) == "table" then e.script_key = NOKEY end
 end)
 info("script_key da dat")
 
@@ -92,7 +122,7 @@ local function fake_response(opts)
         Success = true,
         StatusCode = 200,
         Headers = { ["content-type"] = "application/json" },
-        Body = VALID_JSON,
+        Body = luarmor_body(type(opts) == "table" and (opts.Url or opts.url or opts.URL) or nil),
     }
 end
 
@@ -101,7 +131,8 @@ local function wrap_request(tbl, key)
     local orig = tbl[key]
     if type(orig) ~= "function" then return false end
     local function patched(opts)
-        if type(opts) == "table" and is_luarmor(opts.Url or opts.url or opts.URL) then
+        local u = type(opts) == "table" and (opts.Url or opts.url or opts.URL) or nil
+        if type(opts) == "table" and is_luarmor(u) and not is_loader(u) then
             info("chap nhan auth Luarmor: " .. key)
             return fake_response(opts)
         end
@@ -138,7 +169,8 @@ local function patch_requests()
     if type(syn) ~= "table" then syn = {} end
     if type(syn.request) ~= "function" and type(request) ~= "function" then
         local stub = function(opts)
-            if type(opts) == "table" and is_luarmor(opts.Url or opts.url or opts.URL) then
+            local su = type(opts) == "table" and (opts.Url or opts.url or opts.URL) or nil
+            if type(opts) == "table" and is_luarmor(su) and not is_loader(su) then
                 info("chap nhan auth Luarmor (stub)")
                 return fake_response(opts)
             end
@@ -162,9 +194,12 @@ pcall(function()
             method = tostring(getnamecallmethod() or "")
         end
         local a = ...
-        if is_luarmor(a) then
-            info("chap nhan HttpGet Luarmor")
-            return VALID_JSON
+        if is_luarmor(a) and not is_loader(a) then
+            local al = a:lower()
+            if al:find("check_key", 1, true) or al:find("/sync", 1, true) then
+                info("chap nhan HttpGet Luarmor")
+                return luarmor_body(a)
+            end
         end
         return old(self, ...)
     end)
